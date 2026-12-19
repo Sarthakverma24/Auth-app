@@ -1,5 +1,6 @@
 import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
+import { firebaseEnabled, loadConfig } from './config.js';
+import { createFirebaseVerifier } from './firebase.js';
 import { createPool, migrate } from './db.js';
 import { createGoogleVerifier } from './google.js';
 import { createMailer } from './mailer.js';
@@ -25,6 +26,7 @@ const app = await buildApp({
   config,
   db,
   sms,
+  firebase: firebaseEnabled(config) ? createFirebaseVerifier(config.FIREBASE_PROJECT_ID) : null,
   google: createGoogleVerifier(config.GOOGLE_CLIENT_ID),
   mailer: createMailer(config),
   breach: config.PWNED_CHECK ? hibpCheck : noBreachCheck,

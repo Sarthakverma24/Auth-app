@@ -3,6 +3,7 @@ import pg from 'pg';
 import { buildApp } from '../src/app.js';
 import { type Config, loadConfig } from '../src/config.js';
 import { migrate } from '../src/db.js';
+import type { FirebasePhoneClaims, FirebaseVerifier } from '../src/firebase.js';
 import type { GoogleClaims, GoogleVerifier } from '../src/google.js';
 import type { Mail, Mailer } from '../src/mailer.js';
 import { fakeSmsProvider, type SmsProvider } from '../src/sms.js';
@@ -48,6 +49,16 @@ export const fakeGoogle: GoogleVerifier = {
 
 export const fakeToken = (claims: GoogleClaims) => `fake:${JSON.stringify(claims)}`;
 
+/** A stand-in for Firebase: the "ID token" is `fbfake:` followed by JSON claims, or anything else to fail. */
+export const fakeFirebase: FirebaseVerifier = {
+  async verify(idToken) {
+    if (!idToken.startsWith('fbfake:')) throw new Error('bad token');
+    return JSON.parse(idToken.slice(7)) as FirebasePhoneClaims;
+  },
+};
+export const fbToken = (phone: string, authTime = Math.floor(Date.now() / 1000)) =>
+  `fbfake:${JSON.stringify({ phone, authTime })}`;
+
 /** Every email "sent" during a test, newest last. Cleared each time an app is built. */
 export const outbox: Mail[] = [];
 const fakeMailer: Mailer = {
@@ -63,6 +74,7 @@ export async function makeApp(
   db: pg.Pool,
   overrides: Record<string, string> = {},
   sms: SmsProvider | null = fakeSmsProvider,
+  firebase: FirebaseVerifier | null = null,
 ) {
   outbox.length = 0;
   return buildApp({
@@ -72,6 +84,7 @@ export async function makeApp(
     mailer: fakeMailer,
     breach: async (pw) => pw === BREACHED,
     sms,
+    firebase,
   });
 }
 

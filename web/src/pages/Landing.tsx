@@ -59,7 +59,7 @@ const FAQ = [
   },
   {
     q: 'Is mobile number sign-in live?',
-    a: 'It runs in demo mode in this version. No text message is sent and any 6-digit code works, so it only demonstrates the flow. Real text messages need a paid SMS provider, which is not connected yet.',
+    a: 'It runs in demo mode in this version. It works only for a fixed test number (shown on the sign-in page) with its fixed code, and no text message is sent, so it only demonstrates the flow. Real text messages need a paid SMS provider, which is not connected yet.',
   },
   {
     q: 'Can I sign in with Apple?',

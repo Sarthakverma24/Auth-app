@@ -7,7 +7,9 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
-import { type Config, isProd } from './config.js';
+import { type Config, firebaseEnabled, isProd } from './config.js';
+import type { FirebaseVerifier } from './firebase.js';
+import { phoneFirebaseRoutes } from './routes/phoneFirebase.js';
 import type { Db } from './db.js';
 import type { GoogleVerifier } from './google.js';
 import type { Mailer } from './mailer.js';
@@ -34,12 +36,15 @@ export interface AppDeps {
   breach: BreachCheck;
   /** Null turns phone sign-in off. */
   sms?: SmsProvider | null;
+  /** Needed when Firebase phone sign-in is configured. */
+  firebase?: FirebaseVerifier | null;
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export async function buildApp({ config, db, google, mailer, breach, sms = null }: AppDeps) {
+export async function buildApp({ config, db, google, mailer, breach, sms = null, firebase = null }: AppDeps) {
   const prod = isProd(config);
+  const fb = firebaseEnabled(config);
   // Last line of defence: even if config checks are bypassed, a provider that accepts any code never runs in production.
   if (prod && sms?.demo) throw new Error('A demo SMS provider is not allowed in production');
   const app = Fastify({
@@ -61,9 +66,15 @@ export async function buildApp({ config, db, google, mailer, breach, sms = null 
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", 'https://accounts.google.com/gsi/client'],
-        connectSrc: ["'self'", 'https://accounts.google.com/gsi/'],
-        frameSrc: ['https://accounts.google.com/gsi/'],
+        // Firebase phone sign-in loads Google's reCAPTCHA and talks to the Identity Toolkit API.
+        // These are added only when that feature is switched on.
+        scriptSrc: ["'self'", 'https://accounts.google.com/gsi/client', ...(fb ? ['https://www.google.com/recaptcha/', 'https://www.gstatic.com/recaptcha/'] : [])],
+        connectSrc: [
+          "'self'",
+          'https://accounts.google.com/gsi/',
+          ...(fb ? ['https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.google.com/recaptcha/'] : []),
+        ],
+        frameSrc: ['https://accounts.google.com/gsi/', ...(fb ? ['https://www.google.com/recaptcha/', 'https://recaptcha.google.com/recaptcha/'] : [])],
         imgSrc: ["'self'", 'data:', 'blob:', 'https://*.googleusercontent.com'],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://accounts.google.com/gsi/style'],
         objectSrc: ["'none'"],
@@ -115,6 +126,10 @@ export async function buildApp({ config, db, google, mailer, breach, sms = null 
   await app.register(passwordRoutes, { config, db, mailer, breach });
   await app.register(loginCodeRoutes, { config, db, mailer });
   await app.register(phoneRoutes, { config, db, sms });
+  if (firebaseEnabled(config)) {
+    if (!firebase) throw new Error('Firebase phone sign-in is configured but no verifier was provided');
+    await app.register(phoneFirebaseRoutes, { config, db, firebase });
+  }
   await app.register(meRoutes, { config, db });
 
   app.get('/api/health', async () => ({ ok: true }));

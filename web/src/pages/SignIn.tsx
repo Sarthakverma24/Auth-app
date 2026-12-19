@@ -2,6 +2,9 @@ import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, messageFor } from '../api';
+import CountryPicker from '../components/CountryPicker';
+import { COUNTRIES, splitE164, toE164, type Country } from '../countries';
+import { confirmCode, firebaseMessage, resetPhone, sendCode, type FirebaseWebConfig } from '../firebasePhone';
 import { homeFor, useAuth } from '../auth';
 import DemoBanner from '../components/DemoBanner';
 import GoogleButton from '../components/GoogleButton';
@@ -30,7 +33,9 @@ export default function SignIn() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   // null = phone sign-in is off on this server; 'demo' = fake SMS provider (any code works).
-  const [phoneMode, setPhoneMode] = useState<'demo' | 'live' | null>(null);
+  const [phoneMode, setPhoneMode] = useState<'demo' | 'live' | 'firebase' | null>(null);
+  // Set when phone sign-in goes through Firebase (test numbers only).
+  const [firebaseCfg, setFirebaseCfg] = useState<FirebaseWebConfig | null>(null);
 
   useEffect(() => {
     if (user) navigate(homeFor(user), { replace: true });
@@ -38,8 +43,11 @@ export default function SignIn() {
 
   useEffect(() => {
     api
-      .get<{ phone: 'demo' | 'live' | null }>('/api/auth/config')
-      .then((c) => setPhoneMode(c.phone))
+      .get<{ phone: 'demo' | 'live' | 'firebase' | null; firebase: FirebaseWebConfig | null }>('/api/auth/config')
+      .then((c) => {
+        setPhoneMode(c.phone);
+        setFirebaseCfg(c.firebase);
+      })
       .catch(() => setPhoneMode(null));
   }, []);
 
@@ -61,7 +69,7 @@ export default function SignIn() {
     try {
       await action();
     } catch (e) {
-      setError(messageFor(e));
+      setError(firebaseMessage(e) ?? messageFor(e));
     } finally {
       setBusy(false);
     }
@@ -70,6 +78,8 @@ export default function SignIn() {
   return (
     <>
       <LandingBackdrop />
+      {/* Firebase draws its invisible security check (reCAPTCHA) here. */}
+      <div id="recaptcha-container" />
       <div className="overlay">
         <section className="card" aria-live="polite">
           {step.name === 'email' && (
@@ -175,10 +185,15 @@ export default function SignIn() {
               busy={busy}
               error={error}
               demo={phoneMode === 'demo'}
-              onBack={() => go({ name: 'email' })}
+              firebase={phoneMode === 'firebase' ? firebaseCfg : null}
+              onBack={() => {
+                resetPhone();
+                go({ name: 'email' });
+              }}
               onSubmit={(phone) =>
                 run(async () => {
-                  await api.post('/api/auth/phone/start', { phone });
+                  if (phoneMode === 'firebase' && firebaseCfg) await sendCode(firebaseCfg, phone, 'recaptcha-container');
+                  else await api.post('/api/auth/phone/start', { phone });
                   go({ name: 'phonecode', phone });
                 })
               }
@@ -190,9 +205,13 @@ export default function SignIn() {
               busy={busy}
               error={error}
               heading="Enter the code"
-              notice={phoneMode === 'demo' ? <DemoBanner /> : undefined}
+              notice={phoneMode === 'demo' ? <DemoBanner /> : phoneMode === 'firebase' ? <TestNumberNotice cfg={firebaseCfg} /> : undefined}
               intro={
-                phoneMode === 'demo' ? (
+                phoneMode === 'firebase' ? (
+                  <>
+                    <strong>{step.phone}</strong> is a Firebase test number, so no text message is sent. Enter its fixed test code.
+                  </>
+                ) : phoneMode === 'demo' ? (
                   <>
                     A real service would text a 6-digit code to <strong>{step.phone}</strong>. Nothing was sent: type any 6 digits.
                   </>
@@ -207,11 +226,21 @@ export default function SignIn() {
               onBack={() => go({ name: 'phone' })}
               onSubmit={(code) =>
                 run(async () => {
-                  await api.post('/api/auth/phone/verify', { phone: step.phone, code });
+                  if (phoneMode === 'firebase') {
+                    const idToken = await confirmCode(code);
+                    await api.post('/api/auth/phone/firebase', { idToken });
+                  } else {
+                    await api.post('/api/auth/phone/verify', { phone: step.phone, code });
+                  }
                   await finishSignIn();
                 })
               }
-              onResend={() => run(() => api.post('/api/auth/phone/start', { phone: step.phone }))}
+              onResend={() =>
+                run(async () => {
+                  if (phoneMode === 'firebase' && firebaseCfg) await sendCode(firebaseCfg, step.phone, 'recaptcha-container');
+                  else await api.post('/api/auth/phone/start', { phone: step.phone });
+                })
+              }
             />
           )}
           {step.name === 'forgot' && (
@@ -297,7 +326,7 @@ function EmailStep({
 }: {
   busy: boolean;
   error: string;
-  phoneMode: 'demo' | 'live' | null;
+  phoneMode: 'demo' | 'live' | 'firebase' | null;
   onUsePhone: () => void;
   onSubmit: (email: string) => void;
   onGoogleDone: () => void;
@@ -360,46 +389,77 @@ function EmailStep({
 const cleanPhone = (raw: string) => raw.replace(/[\s().-]/g, '');
 const looksLikePhone = (raw: string) => /^\+[1-9]\d{7,14}$/.test(cleanPhone(raw));
 
+/** Tells visitors which test number and code to use, since real numbers are not supported. */
+function TestNumberNotice({ cfg }: { cfg: FirebaseWebConfig | null }) {
+  if (!cfg?.testNumbers.length) return null;
+  return (
+    <div className="demo-banner" role="note">
+      <strong>Demo sign-in.</strong> No text message is sent. Use the test number{cfg.testNumbers.length > 1 ? 's' : ''}{' '}
+      <strong className="nowrap">{cfg.testNumbers.map(prettyPhone).join(', ')}</strong>
+      {cfg.testCode && (
+        <>
+          {' '}
+          with code <strong>{cfg.testCode}</strong>
+        </>
+      )}
+      . Only approved numbers work here.
+    </div>
+  );
+}
+
+/** "+918275633853" to "+91 82756 33853" for India; other numbers are shown as they are. */
+const prettyPhone = (e164: string) => (/^\+91\d{10}$/.test(e164) ? `+91 ${e164.slice(3, 8)} ${e164.slice(8)}` : e164);
+
 function PhoneStep({
   busy,
   error,
   demo,
+  firebase,
   onBack,
   onSubmit,
 }: {
   busy: boolean;
   error: string;
   demo: boolean;
+  firebase: FirebaseWebConfig | null;
   onBack: () => void;
   onSubmit: (phone: string) => void;
 }) {
-  const [phone, setPhone] = useState('');
-  const ok = looksLikePhone(phone);
+  // With a published test number there is one obvious thing to type, so start with it filled in.
+  const first = firebase?.testNumbers[0] ? splitE164(firebase.testNumbers[0]) : null;
+  const [country, setCountry] = useState<Country>(first?.country ?? COUNTRIES[0]!);
+  const [national, setNational] = useState(first?.national ?? '');
+  const e164 = toE164(country, national);
+  const ok = looksLikePhone(e164);
   return (
     <form
       className="stack"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ok) onSubmit(cleanPhone(phone));
+        if (ok) onSubmit(e164);
       }}
     >
       <Back onClick={onBack} />
       <h2 className="left">Enter your mobile number</h2>
-      <p className="muted small">Include your country code, for example +91 98765 43210.</p>
+      <p className="muted small">Pick your country, then type your number.</p>
       {demo && <DemoBanner />}
-      <label htmlFor="phone" className="sr-only">Mobile number</label>
-      <input
-        id="phone"
-        className="input"
-        type="tel"
-        inputMode="tel"
-        placeholder="+91 98765 43210"
-        autoComplete="tel"
-        autoFocus
-        maxLength={40}
-        value={phone}
-        onChange={(e) => setPhone(e.target.value)}
-      />
+      {firebase && <TestNumberNotice cfg={firebase} />}
+      <div className="phone-row">
+        <CountryPicker value={country} onChange={setCountry} />
+        <label htmlFor="phone" className="sr-only">Mobile number</label>
+        <input
+          id="phone"
+          className="input"
+          type="tel"
+          inputMode="tel"
+          placeholder="98765 43210"
+          autoComplete="tel-national"
+          autoFocus
+          maxLength={20}
+          value={national}
+          onChange={(e) => setNational(e.target.value.replace(/[^\d\s()-]/g, ''))}
+        />
+      </div>
       <Err>{error}</Err>
       <button className="btn btn-dark" type="submit" disabled={busy || !ok}>
         {busy ? 'Sending…' : 'Send code'}

@@ -42,6 +42,8 @@ export function messageFor(e: unknown): string {
         return 'Your Google email address is not verified, so we cannot use it.';
       case 'account_disabled':
         return 'This account has been disabled. Please contact support.';
+      case 'phone_not_allowed':
+        return 'Only the demo number shown on this page works. Real numbers are not supported.';
       case 'phone_disabled':
         return 'Phone sign-in is not available on this server.';
       case 'google_not_configured':

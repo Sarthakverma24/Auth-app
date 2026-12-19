@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { audit } from '../audit.js';
-import { type Config, isProd } from '../config.js';
+import { type Config, firebaseEnabled, isProd } from '../config.js';
 import { newToken, safeEqual } from '../crypto.js';
 import type { Db } from '../db.js';
 import type { GoogleVerifier } from '../google.js';
@@ -30,7 +30,19 @@ export const authRoutes: FastifyPluginAsync<Deps> = async (app, { config, db, go
   /** What the web app needs to know before it can draw the sign-in screen. */
   app.get('/api/auth/config', async () => ({
     googleClientId: config.GOOGLE_CLIENT_ID || null,
-    phone: sms ? (sms.demo ? 'demo' : 'live') : null,
+    // 'firebase' = real code step by Firebase, but only for the listed test numbers.
+    phone: firebaseEnabled(config) ? 'firebase' : sms ? (sms.demo ? 'demo' : 'live') : null,
+    // Firebase web settings are public by design (they ship in every Firebase web app).
+    firebase: firebaseEnabled(config)
+      ? {
+          apiKey: config.FIREBASE_API_KEY,
+          authDomain: config.FIREBASE_AUTH_DOMAIN,
+          projectId: config.FIREBASE_PROJECT_ID,
+          appId: config.FIREBASE_APP_ID,
+          testNumbers: config.FIREBASE_TEST_NUMBERS,
+          testCode: config.FIREBASE_TEST_CODE || null,
+        }
+      : null,
   }));
 
   /**

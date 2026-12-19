@@ -5,6 +5,7 @@ import App from './App';
 import { AuthProvider } from './auth';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/bricolage-grotesque';
+import 'flag-icons/css/flag-icons.min.css';
 import './styles.css';
 
 createRoot(document.getElementById('root')!).render(

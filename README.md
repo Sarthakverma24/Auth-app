@@ -4,6 +4,22 @@ A web app for creators to register and sign in, built from the "01 — Creator R
 
 **Stack:** React + Vite + TypeScript (web), Fastify + TypeScript (API), Postgres (Docker).
 
+## Reviewer quick start
+
+**Live site:** https://app-production-76a7cc5b.up.railway.app
+
+| Sign-in method | How to try it | Notes |
+|---|---|---|
+| **Email + password** | Press **Continue with Email**, enter any email you own and a password of 10+ characters. A 6-digit code is emailed to confirm it. | The code email only reaches addresses the mail sender is allowed to deliver to (see "Sending email"). If it does not arrive, use the phone method below. |
+| **Email code** | Enter a returning email, then **Email me a sign-in code instead**. | Same email limit as above. |
+| **Phone number** | Press **Use Mobile Number**, keep **India (+91)** and the number `82756 33853`, press **Send code**, then enter `111111`. | A Firebase **test number**: no text message is sent. It signs into a demo account and works for everyone, with no setup. |
+| **Google** | Press **Sign in with Google**. | The Google app is in Testing mode, so only Google accounts added as test users can sign in. Ask the author to add yours. |
+| **Apple** | Not included. | Needs the paid Apple Developer Program (about US$99 a year). |
+
+Any other phone number is refused, on purpose: real text messages need a paid plan (see below).
+
+To run everything locally, with emails caught in Mailpit and no external accounts, see "Run it".
+
 ## Status
 
 | Phase | What | State |
@@ -12,13 +28,14 @@ A web app for creators to register and sign in, built from the "01 — Creator R
 | 2 | Email + password, sign-up with an emailed 6-digit code, forgot / reset password | Done |
 | 3 | Email one-time code (OTP) sign-in, no password needed | Done |
 | 4 | Phone number sign-in with a **fake** SMS provider (any code works), demo accounts only | Done |
+| 4b | Phone number sign-in with **Firebase test numbers** (real Firebase code step, no SMS sent), demo accounts only | Done |
 
 ## Paid services we are deliberately not using
 
 These are part of the full design but cost money, so they are **not** wired in. Whoever takes this to production needs to decide on them.
 
 - **Sign in with Apple** needs an Apple Developer Program membership (about US$99 a year). It is left out of the sign-in screen. Apple also requires it on iOS apps that offer other social logins, so add it before shipping a native iOS app.
-- **SMS one-time codes** need a paid SMS provider (for example Twilio or MSG91; in India, DLT registration also applies). Phone sign-in therefore uses a **fake** provider so the flow can be shown, and every screen that uses it says it is a demo. Swapping in a real provider means writing one class that implements `SmsProvider` (`server/src/sms.ts`) plus keys; the phone routes would then also need real (non-demo) account handling, which is deliberately left unwritten.
+- **SMS one-time codes** to real phones are a paid service. Firebase only texts real numbers on its paid Blaze plan (on the free plan it answers `auth/billing-not-enabled`), and other providers (Twilio, MSG91; in India, DLT registration also applies) charge per message. So the live site uses **Firebase test numbers**: the real Firebase code step, with a fixed code and no text message. The fake "any code works" provider is for local development only and is refused in production. To text real numbers, upgrade the Firebase project to Blaze (set a budget alert) and list the numbers in `FIREBASE_ALLOWED_NUMBERS`, or write one class implementing `SmsProvider` (`server/src/sms.ts`).
 
 Free pieces: Google sign-in, Postgres, the haveibeenpwned password check, and (in development) Mailpit for catching emails. Sending real email in production needs an SMTP sender such as Resend's free tier, Amazon SES, or Gmail SMTP; set `SMTP_URL` and `MAIL_FROM` (and set up SPF/DKIM on your domain so messages are not marked as spam).
 
@@ -47,6 +64,27 @@ Open http://localhost:5273. The API runs on 127.0.0.1:3001, and the web dev serv
 ### Try phone sign-in (demo)
 
 Set `SMS_PROVIDER=fake` in `.env` and restart `npm run dev` (the default is `none`, which hides the feature). On the sign-in screen press **Use Mobile Number**, enter a number with its country code (for example `+91 98765 43210`), and type **any 6 digits**. No text message is sent. Everything on this path shows a "Demo mode" notice.
+
+### Phone sign-in with Firebase test numbers (works on the live site)
+
+The live site uses **Firebase Authentication test phone numbers**: fictional numbers with a fixed code, set up in the Firebase console. Firebase really runs the code step; nothing is texted and nothing is charged.
+
+**Test number for reviewers:** India (+91) `82756 33853`, code `111111`
+
+On the sign-in page press **Use Mobile Number**. The country picker (with flags) and the number are already filled in; press **Send code**, then type `111111`. The page itself also shows the number and code. You land in a **demo account** (the site-wide bar says so).
+
+Which numbers are accepted is decided by the server, not the browser: before Firebase is called, the page asks `POST /api/auth/phone/firebase/check`, so a number that is not approved never reaches Firebase and nobody can use the page to text strangers.
+
+To set it up for your own Firebase project:
+
+1. Firebase console, **Authentication, Sign-in method, Phone**: turn it **on**.
+2. Same screen, **Phone numbers for testing**: add the number and its 6-digit code.
+3. **Authentication, Settings, Authorized domains**: add your site address (`localhost` is there by default).
+4. Set these variables (local `.env`, or Railway variables). They are the public web settings, not secrets: `FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_APP_ID`, `FIREBASE_TEST_NUMBERS` (comma-separated, with country code), and optionally `FIREBASE_TEST_CODE` (only shown on the page as a hint).
+5. In Google Cloud Console, **APIs and Services, Credentials**, restrict the browser API key to your site addresses (HTTP referrers) so others cannot use it elsewhere.
+6. Optional, **real** texts (needs the paid Blaze plan): list numbers in `FIREBASE_ALLOWED_NUMBERS`. That list is private and never sent to the browser.
+
+How it works: the browser asks Firebase for the code and confirms it, then sends Firebase's ID token to `POST /api/auth/phone/firebase`. The server checks the token's signature, issuer, audience, expiry and that it is a recent phone sign-in, requires the number to be on an approved list, then creates or reuses the demo account and sets the normal session cookie. The Firebase browser session is signed out straight away and never stored. Requests are rate limited and the audit log never holds the number.
 
 ### Turn on Google sign-in
 
@@ -96,7 +134,7 @@ One Railway service runs the API and serves the built web app, with Railway's Po
 
 Migrations run automatically on start. The server refuses to start in production if `WEB_ORIGIN` is not https, `APP_SECRET` is a placeholder, no email sender is configured, or the fake SMS provider is on.
 
-**Phone sign-in is off on the live site.** The demo phone login accepts any code, so the server refuses to run it in production on purpose. The button shows greyed out with a "paid SMS provider" note.
+**The fake "any code works" phone login is off on the live site** and the server refuses to run it in production on purpose. Phone sign-in on the live site uses Firebase test numbers instead (see above): set the `FIREBASE_*` variables to turn it on. Without them, the button shows greyed out with a "paid SMS provider" note.
 
 ### Sending email
 

@@ -5,7 +5,8 @@ import type { Config } from '../config.js';
 import type { Db } from '../db.js';
 import { AttemptLimiter } from '../limiter.js';
 import { createSession, setSessionCookie } from '../sessions.js';
-import { demoPhoneKey, normalisePhone, type SmsProvider } from '../sms.js';
+import { findOrCreateDemoUser } from '../demoUsers.js';
+import { normalisePhone, type SmsProvider } from '../sms.js';
 
 interface Deps {
   config: Config;
@@ -64,25 +65,12 @@ export const phoneRoutes: FastifyPluginAsync<Deps> = async (app, { config, db, s
     // Only the fake provider exists, so only demo accounts exist. A future real provider would
     // look up real (non-demo) accounts here and must never fall back to a demo one.
     if (!sms.demo) throw new Error('Real SMS sign-in is not implemented');
-    const key = demoPhoneKey(body.phone);
-    const existing = await db.query<{ id: string; status: string }>('select id, status from users where phone = $1 and is_demo', [key]);
-    let user = existing.rows[0];
-    let created = false;
-    if (!user) {
-      if (!newAccountsByAddress.hit(req.ip)) {
-        await audit(db, req, 'phone_signup_throttled', null);
-        return reply.code(429).send({ error: 'too_many_requests' });
-      }
-      // Two requests for a new number at once: the unique phone key lets one win, the other reads it.
-      const inserted = await db.query<{ id: string; status: string; created: boolean }>(
-        `insert into users (phone, phone_verified_at, is_demo) values ($1, now(), true)
-         on conflict (phone) do update set phone = excluded.phone
-         returning id, status, (xmax = 0) as created`,
-        [key],
-      );
-      user = inserted.rows[0]!;
-      created = inserted.rows[0]!.created;
+    const found = await findOrCreateDemoUser(db, body.phone, () => newAccountsByAddress.hit(req.ip));
+    if (!found) {
+      await audit(db, req, 'phone_signup_throttled', null);
+      return reply.code(429).send({ error: 'too_many_requests' });
     }
+    const { user, created } = found;
     if (user.status !== 'active') {
       await audit(db, req, 'login_blocked_disabled', user.id);
       return reply.code(400).send({ error: 'invalid_code' });

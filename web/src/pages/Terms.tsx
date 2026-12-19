@@ -23,8 +23,9 @@ const SECTIONS: LegalSection[] = [
           parts are labelled &ldquo;Soon&rdquo; or &ldquo;Demo&rdquo; and may be unfinished, change, or be removed.
         </p>
         <p>
-          <strong>Mobile number sign-in is a demonstration.</strong> No text message is sent and any 6-digit code is accepted, so anyone who
-          knows a number could open its demo account. Never use a demo account for anything private or valuable.
+          <strong>Mobile number sign-in is a demonstration.</strong> No text message is sent. It works only for a fixed test number whose
+          code is published on the sign-in page, so anyone can open that demo account. Never use a demo account for anything private or
+          valuable.
         </p>
       </>
     ),

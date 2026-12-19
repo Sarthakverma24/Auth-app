@@ -39,9 +39,9 @@ const SECTIONS: LegalSection[] = [
             or any other Google data, and we do not call any other Google service on your behalf.
           </li>
           <li>
-            <strong>Mobile number (demo only).</strong> In this version, phone sign-in runs in a demonstration mode. No text message is sent
-            and any 6-digit code is accepted. If you try it, the number you type is stored with a demo account. Please do not enter a number
-            you would not want stored.
+            <strong>Mobile number (demo only).</strong> In this version, phone sign-in runs in a demonstration mode. No text message is sent,
+            and only approved numbers work, mainly a fixed test number. If you use one, that number is stored with a demo account. The sign-in code step is handled
+            by Firebase Authentication (a Google service), which receives the number you type. Please do not enter a real number.
           </li>
           <li>
             <strong>Your website settings.</strong> The page address (such as <code>creators.app/your-name</code>), accent colour, light or
@@ -137,6 +137,10 @@ const SECTIONS: LegalSection[] = [
         <ul>
           <li>
             <strong>Google</strong>, to confirm your sign-in when you choose Sign in with Google.
+          </li>
+          <li>
+            <strong>Firebase Authentication (Google)</strong>, for the demo phone sign-in only. It receives the test number you type and
+            uses Google reCAPTCHA to tell people from bots, under Google&apos;s privacy policy.
           </li>
           <li>
             <strong>Our email delivery provider</strong>, which receives your email address and the message when we send you a code or link.
