@@ -54,6 +54,10 @@ export async function buildApp({ config, db, google, mailer, breach, sms = null 
   await app.register(helmet, {
     hsts: prod ? { maxAge: 63072000, includeSubDomains: true } : false,
     crossOriginResourcePolicy: { policy: 'same-site' },
+    // Google's sign-in popup must be able to hand the result back to this page. The default,
+    // "same-origin", severs that link and the popup hangs on a blank page. This value still isolates
+    // the page from any window that opens it.
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
